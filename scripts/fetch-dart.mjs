@@ -51,15 +51,15 @@ export async function fetchListed(fetchFn,key,now=Date.now()){
 }
 // 2026-11-27 평판 v3.1: 정기보고서의 '직원 현황'(OpenDART empSttus) — 대시보드 평판 ⑤ 일터·직원 점수용.
 // 회사 합계(직원 수·정규직·계약직·평균 근속·1인 평균 급여)만 저장한다. 부서·성별로 나눈 줄과 비고 글은 버린다(개인 정보 없음).
-// 파일이 없을 때, 그리고 하루 한 번(밤 22시대 실행)·수동 실행 때 받는다. 회사당 (올해-2024+1)×4번 요청(올해 사업보고서는 아직 없으니 건너뜀).
+// 파일이 없거나 마지막으로 받은 지 20시간이 지났으면 그 뒤 첫 실행에서 받는다(2026-12-02: GitHub 예약 실행이 하루 1~3번만 돌아 '밤 22시 실행' 조건으로는 한 번도 못 받았음). 회사당 (올해-2024+1)×4번 요청(올해 사업보고서는 아직 없으니 건너뜀).
 export const STAFF_OUT='data/employees.json';
 export const STAFF_FROM_YEAR=2024;
 export const STAFF_EVERY_MS=20*3600000;
 export const STAFF_REPORTS=[['11013','1분기보고서'],['11012','반기보고서'],['11014','3분기보고서'],['11011','사업보고서']];
 const STAFF_API='https://opendart.fss.or.kr/api/empSttus.json';
-export function needStaff(old,now=Date.now(),env=process.env){
+export function needStaff(old,now=Date.now()){
  if(!old||!old.companies||old.from!==STAFF_FROM_YEAR)return true;
- return !(now-Date.parse(old.at||0)<STAFF_EVERY_MS)&&listedSlot(env,now);
+ return !(now-Date.parse(old.at||0)<STAFF_EVERY_MS);
 }
 const staffNum=v=>{const s=String(v??'').replace(/[,\s원명]/g,'');if(!s||s==='-')return null;const x=Number(s);return Number.isFinite(x)?x:null;};
 // 평균 근속 연수: '3.5' · '3년 6개월' · '3년6월' · '8개월'
@@ -176,12 +176,10 @@ async function main(){
   let oldS=null;try{oldS=JSON.parse(await readFile(STAFF_OUT,'utf8'));}catch{}
   if(needStaff(oldS)){const st=await fetchStaff(fetch,key);await mkdir('data',{recursive:true});await writeFile(STAFF_OUT,JSON.stringify(st,null,1)+'\n');console.log('직원 현황 저장: '+Object.values(st.companies).map(c=>c.name+' 보고서 '+c.reports.length+'개').join(', '));}
  }catch(e){console.log('::warning::직원 현황을 받지 못했습니다: '+String(e.message||e).replaceAll(key,'***'));}
- // 상장사 이름 목록(7일에 한 번) — 공시 파일을 먼저 저장한 뒤 맨 끝에. 받는 데 오래 걸려 매일 밤 실행(22:17)과 수동 실행에서만 한다. 실패해도 공시 갱신에는 영향 없음.
+ // 상장사 이름 목록(7일에 한 번) — 공시 파일을 먼저 저장한 뒤 맨 끝에(받는 데 오래 걸림). 7일이 지나면 그 뒤 첫 실행에서 받는다(2026-12-02: '밤 22시 실행' 조건은 GitHub가 그 시간 실행을 자주 건너뛰어 없앰). 실패해도 공시 갱신에는 영향 없음.
  try{
   let oldL=null;try{oldL=JSON.parse(await readFile(LISTED_OUT,'utf8'));}catch{}
-  if(needListed(oldL)&&listedSlot()){const l=await fetchListed(fetch,key);await mkdir('data',{recursive:true});await writeFile(LISTED_OUT,JSON.stringify(l)+'\n');console.log('상장사 목록 저장: '+l.n+'곳');}
+  if(needListed(oldL)){const l=await fetchListed(fetch,key);await mkdir('data',{recursive:true});await writeFile(LISTED_OUT,JSON.stringify(l)+'\n');console.log('상장사 목록 저장: '+l.n+'곳');}
  }catch(e){console.log('::warning::상장사 목록을 만들지 못했습니다: '+String(e.message||e).replaceAll(key,'***'));}
 }
-// 상장사 목록을 받는 때: 수동 실행(workflow_dispatch) 또는 한국 시각 22시대(매일 밤 22:17 실행)
-export function listedSlot(env=process.env,now=Date.now()){return env.GITHUB_EVENT_NAME==='workflow_dispatch'||new Date(now+9*3600000).getUTCHours()===22;}
 if(import.meta.url===pathToFileURL(process.argv[1]||'').href)main().catch(e=>{console.error(String(e.message||e).replaceAll(process.env.DART_API_KEY||'\u0000','***'));process.exit(1);});
