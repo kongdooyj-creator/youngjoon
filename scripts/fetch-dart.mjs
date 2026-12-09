@@ -112,10 +112,10 @@ const OUT='data/disclosures.json';
 const kstDate=(ms)=>new Date(ms+9*3600000).toISOString().slice(0,10).replaceAll('-','');
 
 // 회사 하나의 최근 공시 목록(여러 쪽이면 최대 5쪽). status 013 = 공시 없음.
-export async function fetchCompany(fetchFn,key,c,now=Date.now(),{from='',maxPages=5}={}){
+export async function fetchCompany(fetchFn,key,c,now=Date.now(),{from='',maxPages=5,extra={}}={}){
  const rows=[];
  for(let page=1;page<=maxPages;page++){
-  const q=new URLSearchParams({crtfc_key:key,corp_code:c.corp,bgn_de:from||kstDate(now-DAYS*86400000),end_de:kstDate(now),page_no:String(page),page_count:'100'});
+  const q=new URLSearchParams({crtfc_key:key,corp_code:c.corp,bgn_de:from||kstDate(now-DAYS*86400000),end_de:kstDate(now),page_no:String(page),page_count:'100',...extra});
   let res,err;
   for(let t=0;t<2&&!res;t++){try{res=await fetchFn(API+'?'+q,{signal:AbortSignal.timeout(15000)});if(!res.ok){err=Error(c.name+' HTTP '+res.status);res=null;}}catch(e){err=e;}}
   if(!res)throw err;
@@ -147,6 +147,30 @@ export async function fetchHistory(fetchFn,key,now=Date.now()){
  return {at:new Date(now).toISOString(),source:'OpenDART list.json',from:HISTORY_FROM,companies};
 }
 
+// 2026-12-07 회사 홈페이지 재무정보 '정기보고서'(연도 버튼 + 분기 카드)용: 핑거 정기공시(사업·반기·분기보고서) 목록.
+// OpenDART list.json pblntf_ty=A(정기공시)·last_reprt_at=Y(정정이 있으면 최종본만), 2020-01-01부터. 6시간에 한 번 다시 받는다(요청 1~2번).
+// 홈페이지가 raw 주소로 이 파일을 읽어 새 보고서를 저절로 보여 준다. 담는 것은 공개된 접수번호·날짜·보고서 이름뿐이다.
+export const PERIODIC_OUT='data/periodic-reports.json';
+export const PERIODIC_FROM='20200101';
+export const PERIODIC_EVERY_MS=6*3600000;
+export function needPeriodic(old,now=Date.now()){return !old||old.from!==PERIODIC_FROM||!Array.isArray(old.rows)||!(now-Date.parse(old.at||0)<PERIODIC_EVERY_MS);}
+// '분기보고서 (2026.03)' → Q1 · '반기보고서 (2026.06)' → H1 · '분기보고서 (2026.09)' → Q3 · '사업보고서 (2025.12)' → FY. '[기재정정]…'이면 amended.
+export function periodicKind(nm){
+ const s=String(nm||''),m=s.match(/(사업|반기|분기)보고서\s*\((\d{4})\.(\d{2})\)/);if(!m)return null;
+ const k=m[1]==='사업'?'FY':m[1]==='반기'?'H1':m[3]==='03'?'Q1':m[3]==='09'?'Q3':null;
+ return k?{year:+m[2],k,amended:/^\[[^\]]*정정\]/.test(s.trim())}:null;
+}
+export async function fetchPeriodic(fetchFn,key,now=Date.now()){
+ const c=COMPANIES[0],best=new Map();
+ for(const r of await fetchCompany(fetchFn,key,c,now,{from:PERIODIC_FROM,maxPages:5,extra:{pblntf_ty:'A',last_reprt_at:'Y'}})){
+  const p=periodicKind(r.report_nm);if(!p)continue;
+  const id=p.year+p.k,prev=best.get(id);
+  if(!prev||r.rcept_no>prev.rcept_no)best.set(id,{rcept_no:r.rcept_no,rcept_dt:r.rcept_dt,report_nm:r.report_nm,...p}); // 같은 보고서가 둘이면 최신 접수
+ }
+ const rows=[...best.values()].sort((a,b)=>b.rcept_no.localeCompare(a.rcept_no));
+ return {at:new Date(now).toISOString(),source:'OpenDART list.json(정기공시·최종본)',from:PERIODIC_FROM,stock:c.stock,corp_code:c.corp,rows};
+}
+
 async function main(){
  const key=process.env.DART_API_KEY;
  // 키를 넣기 전에는 실패 메일이 30분마다 쌓이지 않게 경고만 남기고 끝낸다.
@@ -167,6 +191,17 @@ async function main(){
    console.log('이력 저장: '+HISTORY_OUT+' ('+Object.values(h.companies).map(c=>c.name+' '+c.rows.length+'건').join(', ')+')');
   }
  }catch(e){console.log('::warning::이력 파일을 만들지 못했습니다: '+String(e.message||e).replaceAll(key,'***'));}
+ // 정기보고서 목록(홈페이지용): 실패해도 '최근 공시' 파일 갱신은 그대로 한다.
+ try{
+  let oldP=null;try{oldP=JSON.parse(await readFile(PERIODIC_OUT,'utf8'));}catch{}
+  if(needPeriodic(oldP)){
+   const p=await fetchPeriodic(fetch,key);
+   if(!p.rows.length)throw Error('정기보고서가 0건');
+   await mkdir('data',{recursive:true});
+   await writeFile(PERIODIC_OUT,JSON.stringify(p,null,1)+'\n');
+   console.log('정기보고서 저장: '+PERIODIC_OUT+' ('+p.rows.length+'건)');
+  }
+ }catch(e){console.log('::warning::정기보고서 목록을 만들지 못했습니다: '+String(e.message||e).replaceAll(key,'***'));}
  let old=null;try{old=JSON.parse(await readFile(OUT,'utf8'));}catch{}
  const out=buildOutput(old,companies);
  if(!out)console.log('변경 없음');
