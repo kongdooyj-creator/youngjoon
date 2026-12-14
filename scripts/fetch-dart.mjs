@@ -40,12 +40,19 @@ export function listedNames(xml){
  }
  return [...out].sort();
 }
-export async function fetchListed(fetchFn,key,now=Date.now()){
- // 2026-11-25 운영 첫 실행: 60초 안에 다 못 받아 실패 → 한 번에 넉넉히(본문까지) 받는다.
- let buf,err;
- try{const res=await fetchFn(CORP_API+'?'+new URLSearchParams({crtfc_key:key}),{signal:AbortSignal.timeout(170000)});if(!res.ok)throw Error('corpCode HTTP '+res.status);buf=await res.arrayBuffer();}catch(e){err=e;}
- if(!buf)throw err;
- const names=listedNames(unzipFirst(buf).toString('utf8'));
+// corpCode.xml(zip, 받는 데 오래 걸림)을 한 실행에서 한 번만 받는다 — 상장사 목록과 관심 회사 고유번호 찾기가 같이 쓴다.
+// 실패도 기억한다(같은 실행에서 다시 받다가 작업 시간 제한에 걸리지 않게).
+export function makeCorpXml(fetchFn,key){
+ let p=null;
+ return ()=>(p??=(async()=>{
+  // 2026-11-25 운영 첫 실행: 60초 안에 다 못 받아 실패 → 한 번에 넉넉히(본문까지) 받는다.
+  const res=await fetchFn(CORP_API+'?'+new URLSearchParams({crtfc_key:key}),{signal:AbortSignal.timeout(170000)});
+  if(!res.ok)throw Error('corpCode HTTP '+res.status);
+  return unzipFirst(await res.arrayBuffer()).toString('utf8');
+ })());
+}
+export async function fetchListed(fetchFn,key,now=Date.now(),getXml=makeCorpXml(fetchFn,key)){
+ const names=listedNames(await getXml());
  if(names.length<1000)throw Error('상장사 목록이 너무 적음('+names.length+')');
  return {at:new Date(now).toISOString(),source:'OpenDART corpCode(종목코드 있는 회사)',n:names.length,names};
 }
@@ -106,6 +113,71 @@ export async function fetchStaff(fetchFn,key,now=Date.now()){
  }
  return {at:new Date(now).toISOString(),source:'OpenDART empSttus.json(정기보고서 직원 현황 — 회사 합계만)',from:STAFF_FROM_YEAR,companies};
 }
+// 2026-12-14 시그널룸 웹판용 '관심 회사 공시': data/watchlist.json의 회사(종목코드·이름)마다 최근 100일 공시를
+// data/watch/<종목코드>.json에, 회사·건수·확인 시각 요약을 data/watch/index.json에 저장한다(Worker가 회사 파일 하나만 읽게).
+// 줄 모양은 disclosures.json과 같고 제출인(flr_nm)만 뺀다(개인 이름일 수 있음 — 공개 저장소). 기존 파일·단계는 그대로, 이 단계는 맨 끝.
+// 고유번호: 핑거·성호는 COMPANIES, 그 밖은 지난 index.json에 적어 둔 것, 처음 보는 종목만 corpCode.xml(한 실행에 한 번, 상장사 목록과 같이 씀).
+export const WATCH_LIST='data/watchlist.json';
+export const WATCH_DIR='data/watch';
+export const WATCH_INDEX=WATCH_DIR+'/index.json';
+export const WATCH_MAX=30;              // 회사 수 상한(실행당 OpenDART 최대 30×5쪽, 보통 30~60번)
+export const WATCH_BUDGET_MS=120000;    // 목록 받기에 쓰는 시간(2분) — 넘으면 남은 회사는 다음 실행에서(작업 제한 8분 안에 기존 단계 결과를 지킴)
+const WATCH_RE=/^[0-9A-Z]{6}$/;
+export function parseWatchlist(j){
+ if(!j||!Array.isArray(j.companies))throw Error('watchlist.json에 companies 목록이 없음');
+ const list=[],skipped=[],seen=new Set();
+ for(const c of j.companies){
+  const stock=String(c?.stock??'').trim().toUpperCase(),name=String(c?.name??'').replace(/\s+/g,' ').trim().slice(0,40);
+  if(!WATCH_RE.test(stock)){skipped.push({stock,name,reason:'종목코드는 6자리'});continue;}
+  if(seen.has(stock)){skipped.push({stock,name,reason:'중복'});continue;}
+  seen.add(stock);
+  if(list.length>=WATCH_MAX){skipped.push({stock,name,reason:'최대 '+WATCH_MAX+'곳 넘음'});continue;}
+  list.push({stock,name});
+ }
+ return {list,skipped};
+}
+// corpCode.xml → { 종목코드: {corp, name} } (종목코드 있는 회사만)
+export function corpMapFromXml(xml){
+ const map={};
+ for(const m of String(xml).matchAll(/<list>([\s\S]*?)<\/list>/g)){
+  const t=k=>((m[1].match(new RegExp('<'+k+'>([^<]*)</'+k+'>'))||[])[1]||'').trim();
+  const stock=t('stock_code'),corp=t('corp_code');
+  if(WATCH_RE.test(stock)&&/^\d{8}$/.test(corp))map[stock]={corp,name:t('corp_name').replace(/&amp;/g,'&')};
+ }
+ return map;
+}
+const watchPath=stock=>WATCH_DIR+'/'+stock+'.json';
+// 관심 회사 한 바퀴. read(path)·write(path,obj)는 바꿔 끼울 수 있다(시험). 회사 하나가 실패해도 나머지는 계속, 실패한 회사 파일은 그대로 둔다.
+export async function runWatch(fetchFn,key,{list,skipped=[],read,write,getXml,now=Date.now(),clock=Date.now,budgetMs=WATCH_BUDGET_MS}){
+ const hide=v=>String(v?.message||v).replaceAll(key,'***'),nowIso=new Date(now).toISOString();
+ const tryRead=async p=>{try{return await read(p);}catch{return null;}};
+ const oldIx=await tryRead(WATCH_INDEX);
+ const known={};
+ for(const c of COMPANIES)known[c.stock]=c.corp;
+ for(const c of oldIx?.companies||[])if(c?.stock&&/^\d{8}$/.test(c.corp_code||''))known[c.stock]??=c.corp_code;
+ let map=null,mapErr=null;
+ if(list.some(c=>!known[c.stock])){try{map=corpMapFromXml(await getXml());}catch(e){mapErr=e;}}
+ const start=clock(),companies=[];let calls=0,wrote=0;
+ for(const w of list){
+  const corp=known[w.stock]||map?.[w.stock]?.corp||'',name=w.name||map?.[w.stock]?.name||w.stock,file=watchPath(w.stock);
+  const old=await tryRead(file);
+  const base={stock:w.stock,name,corp_code:corp,file,n:Array.isArray(old?.rows)?old.rows.length:0,at:old?.at||null};
+  if(!corp){companies.push({...base,status:mapErr?'error':'not-found',reason:mapErr?'고유번호를 찾지 못함(corpCode 받기 실패: '+hide(mapErr)+')':'상장사 고유번호 표에 없는 종목코드'});continue;}
+  if(clock()-start>=budgetMs){companies.push({...base,status:'skipped',reason:'시간 부족 — 다음 실행에서'});continue;}
+  try{
+   const rows=(await fetchCompany((u,o)=>{calls++;return fetchFn(u,o);},key,{name,corp},now)).map(({rcept_no,rcept_dt,report_nm,rm})=>({rcept_no,rcept_dt,report_nm,rm}));
+   let at=old?.at||nowIso;
+   if(!(old&&old.corp_code===corp&&JSON.stringify(old.rows)===JSON.stringify(rows)&&now-Date.parse(old.at)<HEARTBEAT_MS)){
+    at=nowIso;await write(file,{at,source:'OpenDART list.json(제출인 뺌)',days:DAYS,stock:w.stock,name,corp_code:corp,rows});wrote++;
+   }
+   companies.push({...base,n:rows.length,at,status:'ok'});
+  }catch(e){companies.push({...base,status:'error',reason:hide(e)});}
+ }
+ const index={at:nowIso,source:'OpenDART list.json(제출인 뺌)',days:DAYS,max:WATCH_MAX,companies,skipped};
+ const same=oldIx&&JSON.stringify({c:oldIx.companies,s:oldIx.skipped})===JSON.stringify({c:companies,s:skipped})&&now-Date.parse(oldIx.at)<HEARTBEAT_MS;
+ if(wrote||!same)await write(WATCH_INDEX,index);
+ return {calls,wrote,index};
+}
 const API='https://opendart.fss.or.kr/api/list.json';
 const OUT='data/disclosures.json';
 
@@ -151,6 +223,7 @@ async function main(){
  const key=process.env.DART_API_KEY;
  // 키를 넣기 전에는 실패 메일이 30분마다 쌓이지 않게 경고만 남기고 끝낸다.
  if(!key){console.log('::warning::DART_API_KEY 비밀값이 없습니다(저장소 Settings → Secrets and variables → Actions). 넣은 뒤 Run workflow로 실행하세요.');return;}
+ const corpXml=makeCorpXml(fetch,key); // 상장사 목록·관심 회사가 같이 씀(한 번만 받음)
  const companies={};
  for(const c of COMPANIES){
   const rows=await fetchCompany(fetch,key,c);
@@ -179,7 +252,15 @@ async function main(){
  // 상장사 이름 목록(7일에 한 번) — 공시 파일을 먼저 저장한 뒤 맨 끝에(받는 데 오래 걸림). 7일이 지나면 그 뒤 첫 실행에서 받는다(2026-12-02: '밤 22시 실행' 조건은 GitHub가 그 시간 실행을 자주 건너뛰어 없앰). 실패해도 공시 갱신에는 영향 없음.
  try{
   let oldL=null;try{oldL=JSON.parse(await readFile(LISTED_OUT,'utf8'));}catch{}
-  if(needListed(oldL)){const l=await fetchListed(fetch,key);await mkdir('data',{recursive:true});await writeFile(LISTED_OUT,JSON.stringify(l)+'\n');console.log('상장사 목록 저장: '+l.n+'곳');}
+  if(needListed(oldL)){const l=await fetchListed(fetch,key,Date.now(),corpXml);await mkdir('data',{recursive:true});await writeFile(LISTED_OUT,JSON.stringify(l)+'\n');console.log('상장사 목록 저장: '+l.n+'곳');}
  }catch(e){console.log('::warning::상장사 목록을 만들지 못했습니다: '+String(e.message||e).replaceAll(key,'***'));}
+ // 관심 회사 공시(시그널룸 웹판용, 2026-12-14) — 맨 끝. 실패해도 위에서 만든 파일들은 그대로 커밋된다.
+ try{
+  const wl=parseWatchlist(JSON.parse(await readFile(WATCH_LIST,'utf8')));
+  const r=await runWatch(fetch,key,{list:wl.list,skipped:wl.skipped,getXml:corpXml,
+   read:async p=>JSON.parse(await readFile(p,'utf8')),
+   write:async(p,o)=>{await mkdir(WATCH_DIR,{recursive:true});await writeFile(p,JSON.stringify(o,null,1)+'\n');}});
+  console.log('관심 회사: '+r.index.companies.map(c=>c.name+' '+(c.status==='ok'?c.n+'건':c.status)).join(', ')+' · 요청 '+r.calls+'번 · 새로 쓴 파일 '+r.wrote+'개');
+ }catch(e){console.log('::warning::관심 회사 공시를 받지 못했습니다: '+String(e.message||e).replaceAll(key,'***'));}
 }
 if(import.meta.url===pathToFileURL(process.argv[1]||'').href)main().catch(e=>{console.error(String(e.message||e).replaceAll(process.env.DART_API_KEY||'\u0000','***'));process.exit(1);});

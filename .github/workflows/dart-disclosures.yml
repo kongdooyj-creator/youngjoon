@@ -27,6 +27,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for f in data/disclosures.json data/disclosures-history.json data/listed-companies.json data/employees.json; do [ -f "$f" ] && git add "$f"; done
+          [ -d data/watch ] && git add data/watch   # 관심 회사 공시(시그널룸 웹판용)
           git diff --cached --quiet && exit 0
           git commit -m "DART 공시 갱신"
           git push
