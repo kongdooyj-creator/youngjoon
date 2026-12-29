@@ -1,0 +1,201 @@
+{
+ "at": "2026-12-07T01:35:34.564Z",
+ "source": "OpenDART list.json(정기공시·최종본)",
+ "from": "20200101",
+ "stock": "163730",
+ "corp_code": "01142075",
+ "rows": [
+  {
+   "rcept_no": "20261116001602",
+   "rcept_dt": "20261116",
+   "report_nm": "분기보고서 (2026.09)",
+   "year": 2026,
+   "k": "Q3",
+   "amended": false
+  },
+  {
+   "rcept_no": "20260814003937",
+   "rcept_dt": "20260814",
+   "report_nm": "반기보고서 (2026.06)",
+   "year": 2026,
+   "k": "H1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20260515001975",
+   "rcept_dt": "20260515",
+   "report_nm": "분기보고서 (2026.03)",
+   "year": 2026,
+   "k": "Q1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20260323001250",
+   "rcept_dt": "20260323",
+   "report_nm": "사업보고서 (2025.12)",
+   "year": 2025,
+   "k": "FY",
+   "amended": false
+  },
+  {
+   "rcept_no": "20251114000199",
+   "rcept_dt": "20251114",
+   "report_nm": "분기보고서 (2025.09)",
+   "year": 2025,
+   "k": "Q3",
+   "amended": false
+  },
+  {
+   "rcept_no": "20250814001532",
+   "rcept_dt": "20250814",
+   "report_nm": "반기보고서 (2025.06)",
+   "year": 2025,
+   "k": "H1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20250515000382",
+   "rcept_dt": "20250515",
+   "report_nm": "분기보고서 (2025.03)",
+   "year": 2025,
+   "k": "Q1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20250317000742",
+   "rcept_dt": "20250317",
+   "report_nm": "사업보고서 (2024.12)",
+   "year": 2024,
+   "k": "FY",
+   "amended": false
+  },
+  {
+   "rcept_no": "20241114002850",
+   "rcept_dt": "20241114",
+   "report_nm": "분기보고서 (2024.09)",
+   "year": 2024,
+   "k": "Q3",
+   "amended": false
+  },
+  {
+   "rcept_no": "20240912000504",
+   "rcept_dt": "20240912",
+   "report_nm": "[기재정정]반기보고서 (2024.06)",
+   "year": 2024,
+   "k": "H1",
+   "amended": true
+  },
+  {
+   "rcept_no": "20240514001574",
+   "rcept_dt": "20240514",
+   "report_nm": "분기보고서 (2024.03)",
+   "year": 2024,
+   "k": "Q1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20240430001125",
+   "rcept_dt": "20240430",
+   "report_nm": "[기재정정]사업보고서 (2023.12)",
+   "year": 2023,
+   "k": "FY",
+   "amended": true
+  },
+  {
+   "rcept_no": "20231114002373",
+   "rcept_dt": "20231114",
+   "report_nm": "분기보고서 (2023.09)",
+   "year": 2023,
+   "k": "Q3",
+   "amended": false
+  },
+  {
+   "rcept_no": "20230814003095",
+   "rcept_dt": "20230814",
+   "report_nm": "반기보고서 (2023.06)",
+   "year": 2023,
+   "k": "H1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20230515001672",
+   "rcept_dt": "20230515",
+   "report_nm": "분기보고서 (2023.03)",
+   "year": 2023,
+   "k": "Q1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20230320000812",
+   "rcept_dt": "20230320",
+   "report_nm": "사업보고서 (2022.12)",
+   "year": 2022,
+   "k": "FY",
+   "amended": false
+  },
+  {
+   "rcept_no": "20221124000215",
+   "rcept_dt": "20221124",
+   "report_nm": "분기보고서 (2022.09)",
+   "year": 2022,
+   "k": "Q3",
+   "amended": false
+  },
+  {
+   "rcept_no": "20220826000199",
+   "rcept_dt": "20220826",
+   "report_nm": "반기보고서 (2022.06)",
+   "year": 2022,
+   "k": "H1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20220527000271",
+   "rcept_dt": "20220527",
+   "report_nm": "분기보고서 (2022.03)",
+   "year": 2022,
+   "k": "Q1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20220321001033",
+   "rcept_dt": "20220321",
+   "report_nm": "사업보고서 (2021.12)",
+   "year": 2021,
+   "k": "FY",
+   "amended": false
+  },
+  {
+   "rcept_no": "20211125000188",
+   "rcept_dt": "20211125",
+   "report_nm": "분기보고서 (2021.09)",
+   "year": 2021,
+   "k": "Q3",
+   "amended": false
+  },
+  {
+   "rcept_no": "20210827000105",
+   "rcept_dt": "20210827",
+   "report_nm": "반기보고서 (2021.06)",
+   "year": 2021,
+   "k": "H1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20210525000188",
+   "rcept_dt": "20210525",
+   "report_nm": "분기보고서 (2021.03)",
+   "year": 2021,
+   "k": "Q1",
+   "amended": false
+  },
+  {
+   "rcept_no": "20210319001099",
+   "rcept_dt": "20210319",
+   "report_nm": "사업보고서 (2020.12)",
+   "year": 2020,
+   "k": "FY",
+   "amended": false
+  }
+ ]
+}
